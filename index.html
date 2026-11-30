@@ -91,6 +91,14 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text
 .si-type.dist{background:rgba(77,166,255,.15);color:var(--blue)}
 .si-del{width:26px;height:26px;background:transparent;border:1px solid rgba(255,92,106,.2);border-radius:5px;color:var(--danger);font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 @media(display-mode:standalone){.hd{padding-top:max(8px,env(safe-area-inset-top))}.ip{padding-bottom:max(8px,env(safe-area-inset-bottom))}}
+
+#angleMap{position:absolute;inset:0;visibility:hidden}
+.angle-controls{position:absolute;bottom:30px;left:10px;right:56px;z-index:51;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px;display:none;font-size:11px}
+.angle-controls label{display:flex;align-items:center;gap:8px;margin:6px 0}
+.angle-controls input{flex:1;min-width:50px;accent-color:var(--accent)}
+.angle-controls output{min-width:38px;text-align:right}
+.angle-controls button{background:var(--bg);color:var(--text);border:1px solid var(--border);padding:7px;border-radius:6px}
+.maplibregl-ctrl-attrib{font-size:10px}.mw{min-height:160px}
 </style>
 </head>
 <body>
@@ -106,9 +114,17 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text
 <div class="srch-results" id="srchRes"></div>
 </div></div>
 <div class="mw">
-<div id="map"></div>
+<div id="map"></div><div id="angleMap"></div>
+<div class="angle-controls" id="angleControls">
+<div>다각도 · OpenStreetMap</div>
+<label>방향 <input id="bearing" type="range" min="-180" max="180" value="0" oninput="setAngle()"><output id="bearingValue">0°</output></label>
+<label>기울기 <input id="pitch" type="range" min="0" max="60" value="45" oninput="setAngle()"><output id="pitchValue">45°</output></label>
+<button onclick="angleMap.easeTo({bearing:0,pitch:0})">북쪽 · 평면 복귀</button>
+<button onclick="angleMap.easeTo({pitch:45})">비스듬히 보기</button>
+</div>
 <div class="mi" id="mi"><div class="dot"></div><span id="mt">지도를 탭하여 꼭짓점 추가</span></div>
 <div class="mc">
+<button class="mb" id="angleButton" style="font-size:10px" onclick="toggleAngle()" aria-pressed="false">다각도</button>
 <button class="mb" onclick="zi()">＋</button>
 <button class="mb" onclick="zo()">－</button>
 <button class="mb" id="gB" onclick="tg()">📍</button>
@@ -181,11 +197,90 @@ function closeSave(){document.getElementById('saveModal').classList.remove('show
 function doSave(){var nm=document.getElementById('saveName').value.trim();if(!nm){ts('이름 입력');return}var pts=md==='area'?aP.slice():dP.slice();var ctr=M?{lat:M.getCenter().getLat(),lng:M.getCenter().getLng()}:null;var lv=M?M.getLevel():3;var info={};if(md==='area'&&aP.length>=3){var a=calcA(aP);info={area:a,pyeong:a/3.305785,perimeter:calcP(aP)}}else if(md==='dist'){info={distance:calcTD(dP)}}var rec={id:Date.now(),name:nm,mode:md,points:pts,center:ctr,level:lv,info:info,date:new Date().toISOString()};var sv=getSaves();sv.unshift(rec);if(sv.length>50)sv=sv.slice(0,50);putSaves(sv);closeSave();ts('💾 "'+nm+'" 저장')}
 function openLoad(){document.getElementById('loadModal').classList.add('show');renderLL()}
 function closeLoad(){document.getElementById('loadModal').classList.remove('show')}
-function renderLL(){var sv=getSaves(),el=document.getElementById('loadList');if(!sv.length){el.innerHTML='<div class="saved-empty">저장 기록 없음</div>';return}el.innerHTML='';sv.forEach(function(rec,idx){var div=document.createElement('div');div.className='saved-item';var ds='';try{var d=new Date(rec.date);var wk=['일','월','화','수','목','금','토'];ds=d.getFullYear()+'년 '+(d.getMonth()+1)+'월 '+d.getDate()+'일('+wk[d.getDay()]+') '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')
-}catch(e){}var is='';if(rec.mode==='area'){is=rec.info&&rec.info.pyeong?nf(rec.info.pyeong,1)+'평 · '+nf(rec.info.area,1)+' ㎡':'꼭짓점 '+rec.points.length+'개'}else{is=rec.info&&rec.info.distance?fD(rec.info.distance)+' · '+rec.points.length+'지점':rec.points.length+'지점'}div.innerHTML='<div class="si-top"><div><span class="si-type '+(rec.mode==='area'?'area':'dist')+'">'+(rec.mode==='area'?'면적':'거리')+'</span><span class="si-name">'+rec.name+'</span></div><button class="si-del">🗑</button></div><div class="si-info">'+is+'</div><div class="si-date">'+ds+'</div>';div.addEventListener('click',function(e){if(e.target.closest('.si-del'))return;doLoad(rec)});div.querySelector('.si-del').addEventListener('click',function(e){e.stopPropagation();if(confirm('"'+rec.name+'" 삭제?')){var s=getSaves();s.splice(idx,1);putSaves(s);renderLL();ts('삭제')}});el.appendChild(div)})}
-function doLoad(rec){cl();md=rec.mode;document.getElementById('bA').className=md==='area'?'on':'';document.getElementById('bD').className=md==='dist'?'on bl':'';if(rec.center&&M){M.setCenter(new kakao.maps.LatLng(rec.center.lat,rec.center.lng));M.setLevel(rec.level||3)}if(md==='area')rec.points.forEach(function(p){addA(p.lat,p.lng)});else rec.points.forEach(function(p){addD(p.lat,p.lng)});if(rec.points.length>=2&&M){var b=new kakao.maps.LatLngBounds();rec.points.forEach(function(p){b.extend(new kakao.maps.LatLng(p.lat,p.lng))});M.setBounds(b)}closeLoad();ui();ts('📂 "'+rec.name+'"')}
+function renderLL(){var sv=getSaves(),el=document.getElementById('loadList');if(!sv.length){el.innerHTML='<div class="saved-empty">저장 기록 없음</div>';return}el.innerHTML='';sv.forEach(function(rec,idx){var div=document.createElement('div');div.className='saved-item';var d=new Date(rec.date);var wk=['일','월','화','수','목','금','토'];var ds=d.getFullYear()+'년 '+(d.getMonth()+1)+'월 '+d.getDate()+'일('+wk[d.getDay()]+') '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');var is='';if(rec.mode==='area'){is=rec.info&&rec.info.pyeong?nf(rec.info.pyeong,1)+'평 · '+nf(rec.info.area,1)+' ㎡':'꼭짓점 '+rec.points.length+'개'}else{is=rec.info&&rec.info.distance?fD(rec.info.distance)+' · '+rec.points.length+'지점':rec.points.length+'지점'}div.innerHTML='<div class="si-top"><div><span class="si-type '+(rec.mode==='area'?'area':'dist')+'">'+(rec.mode==='area'?'면적':'거리')+'</span><span class="si-name">'+escapeHtml(rec.name)+'</span></div><button class="si-del">🗑</button></div><div class="si-info">'+is+'</div><div class="si-date">'+ds+'</div>';div.addEventListener('click',function(e){if(e.target.closest('.si-del'))return;doLoad(rec)});div.querySelector('.si-del').addEventListener('click',function(e){e.stopPropagation();if(confirm('"'+escapeHtml(rec.name)+'" 삭제?')){var s=getSaves();s.splice(idx,1);putSaves(s);renderLL();ts('삭제')}});el.appendChild(div)})}
+function doLoad(rec){md=rec.mode;cl();document.getElementById('bA').className=md==='area'?'on':'';document.getElementById('bD').className=md==='dist'?'on bl':'';if(rec.center&&M){M.setCenter(new kakao.maps.LatLng(rec.center.lat,rec.center.lng));M.setLevel(rec.level||3)}if(md==='area')rec.points.forEach(function(p){addA(p.lat,p.lng)});else rec.points.forEach(function(p){addD(p.lat,p.lng)});if(rec.points.length>=2&&M){var b=new kakao.maps.LatLngBounds();rec.points.forEach(function(p){b.extend(new kakao.maps.LatLng(p.lat,p.lng))});M.setBounds(b)}closeLoad();ui();ts('📂 "'+escapeHtml(rec.name)+'"')}
 function ui(){var ind=document.getElementById('mi'),mt=document.getElementById('mt');['eA','pA','eD','pD','eAL','eDL'].forEach(function(id){document.getElementById(id).style.display='none'});var hs=getSaves().length>0;if(md==='area'){if(!aP.length){document.getElementById('eA').style.display='block';if(hs)document.getElementById('eAL').style.display='block';ind.className='mi';mt.textContent='지도를 탭하여 꼭짓점 추가'}else{document.getElementById('pA').style.display='block';var area=calcA(aP),peri=calcP(aP),py=area/3.305785;if(aP.length<3){document.getElementById('vA').innerHTML='—<span class="su">평</span>';document.getElementById('vAS').textContent='3개 이상 필요'}else{document.getElementById('vA').innerHTML=nf(py,1)+'<span class="su">평</span>';document.getElementById('vAS').textContent=nf(area,1)+' ㎡'}document.getElementById('vP').innerHTML=fH(peri);document.getElementById('vN').innerHTML=aP.length+'<span class="su">개</span>';if(aP.length<3){ind.className='mi dr';mt.textContent='추가 중 ('+(3-aP.length)+'개 더)'}else{ind.className='mi ok';mt.textContent=aP.length+'각형 · '+nf(py,0)+'평'}}}else{if(!dP.length){document.getElementById('eD').style.display='block';if(hs)document.getElementById('eDL').style.display='block';ind.className='mi di';mt.textContent='지도를 탭하여 거리 측정'}else{document.getElementById('pD').style.display='block';var td=calcTD(dP);document.getElementById('vD').innerHTML=fH(td);document.getElementById('vDS').textContent=td>=1000?nf(td,0)+' m':'';if(dP.length>=2){var ls=hav(dP[dP.length-2],dP[dP.length-1]);document.getElementById('vLS').innerHTML=fH(ls)}else document.getElementById('vLS').innerHTML='—<span class="su">m</span>';document.getElementById('vDN').innerHTML=dP.length+'<span class="su">개</span>';ind.className='mi di';mt.textContent='거리 · '+fD(td)}}}
 function ts(m){var t=document.getElementById('tst');t.textContent=m;t.classList.add('sh');clearTimeout(t._t);t._t=setTimeout(function(){t.classList.remove('sh')},2000)}
+// Separate camera renderer: Kakao tiles and DOM are never transformed.
+var angleMap=null, angleActive=false, angleReady=false, angleLoading=false, angleMarkers=[];
+function escapeHtml(value){return String(value).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function loadAngleLibrary(){
+  if(window.maplibregl)return Promise.resolve();
+  return new Promise(function(resolve,reject){
+    var css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css';document.head.appendChild(css);
+    var script=document.createElement('script'),timer=setTimeout(function(){reject(new Error('timeout'))},15000);
+    script.src='https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js';
+    script.onload=function(){clearTimeout(timer);resolve()};script.onerror=function(){clearTimeout(timer);reject(new Error('network'))};document.head.appendChild(script);
+  });
+}
+async function toggleAngle(){
+  if(!M){ts('기본 지도 로딩 후 다시 시도하세요');return}
+  if(angleLoading)return;
+  if(angleActive){
+    angleActive=false;document.getElementById('angleMap').style.visibility='hidden';document.getElementById('angleControls').style.display='none';
+    document.getElementById('map').style.visibility='visible';document.getElementById('angleButton').textContent='다각도';document.getElementById('angleButton').setAttribute('aria-pressed','false');M.relayout();return;
+  }
+  angleLoading=true;ts('다각도 지도 준비 중…');
+  try{
+    await loadAngleLibrary();
+    if(!angleMap){
+      var c=M.getCenter();
+      angleMap=new maplibregl.Map({container:'angleMap',center:[c.getLng(),c.getLat()],zoom:Math.max(1,Math.min(19,19-M.getLevel())),pitch:45,maxPitch:60,maxZoom:19,attributionControl:true,
+        style:{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}},layers:[{id:'osm',type:'raster',source:'osm'}]}});
+      angleMap.doubleClickZoom.disable();
+      angleMap.on('load',function(){angleReady=true;drawAngles()});
+      angleMap.on('error',function(){if(angleActive)ts('다각도 지도 로딩 오류 · 카카오로 돌아갈 수 있습니다')});
+      angleMap.on('click',function(e){if(!angleActive)return;if(md==='area')addA(e.lngLat.lat,e.lngLat.lng);else addD(e.lngLat.lat,e.lngLat.lng)});
+      angleMap.on('move',updateAngleControls);
+      angleMap.on('moveend',function(){
+        if(!angleActive)return;var c=angleMap.getCenter(),old=M.getCenter();
+        if(Math.abs(c.lat-old.getLat())+Math.abs(c.lng-old.getLng())>1e-8)M.setCenter(new kakao.maps.LatLng(c.lat,c.lng));
+        var level=Math.max(1,Math.min(14,Math.round(19-angleMap.getZoom())));if(M.getLevel()!==level)M.setLevel(level);
+      });
+      kakao.maps.event.addListener(M,'center_changed',function(){
+        if(!angleActive)return;var c=M.getCenter(),old=angleMap.getCenter();
+        if(Math.abs(c.getLat()-old.lat)+Math.abs(c.getLng()-old.lng)>1e-8)angleMap.jumpTo({center:[c.getLng(),c.getLat()]});
+      });
+    }
+    var center=M.getCenter();angleMap.jumpTo({center:[center.getLng(),center.getLat()],zoom:Math.max(1,Math.min(19,19-M.getLevel()))});
+    angleActive=true;document.getElementById('angleMap').style.visibility='visible';document.getElementById('map').style.visibility='hidden';
+    document.getElementById('angleControls').style.display='block';document.getElementById('angleButton').textContent='카카오';document.getElementById('angleButton').setAttribute('aria-pressed','true');
+    angleMap.resize();updateAngleControls();drawAngles();ts('두 손가락 회전 또는 아래 슬라이더를 사용하세요');
+  }catch(e){ts('다각도 지도를 열지 못했습니다. 인터넷·WebGL을 확인하세요');if(angleMap){angleMap.remove();angleMap=null;angleReady=false}}
+  finally{angleLoading=false}
+}
+function setAngle(){if(angleMap)angleMap.jumpTo({bearing:Number(document.getElementById('bearing').value),pitch:Number(document.getElementById('pitch').value)})}
+function updateAngleControls(){
+  if(!angleMap)return;var bearing=Math.round(((angleMap.getBearing()+180)%360+360)%360-180),pitch=Math.round(angleMap.getPitch());
+  document.getElementById('bearing').value=bearing;document.getElementById('pitch').value=pitch;
+  document.getElementById('bearingValue').textContent=bearing+'°';document.getElementById('pitchValue').textContent=pitch+'°';
+}
+function drawAngles(){
+  if(!angleReady)return;
+  var features=[];angleMarkers.forEach(function(m){m.remove()});angleMarkers=[];
+  [{points:aP,color:'#00e09e',closed:true},{points:dP,color:'#4da6ff',closed:false}].forEach(function(group){
+    var coords=group.points.map(function(p,i){
+      angleMarkers.push(new maplibregl.Marker({element:mkEl(i+1,group.color)}).setLngLat([p.lng,p.lat]).addTo(angleMap));return [p.lng,p.lat];
+    });
+    if(coords.length>=2){var line=coords.slice();if(group.closed&&coords.length>=3)line.push(coords[0]);features.push({type:'Feature',properties:{color:group.color},geometry:{type:'LineString',coordinates:line}})}
+    if(group.closed&&coords.length>=3)features.push({type:'Feature',properties:{color:group.color},geometry:{type:'Polygon',coordinates:[coords.concat([coords[0]])]}});
+  });
+  var data={type:'FeatureCollection',features:features};
+  if(angleMap.getSource('measure'))angleMap.getSource('measure').setData(data);
+  else{
+    angleMap.addSource('measure',{type:'geojson',data:data});
+    angleMap.addLayer({id:'measure-fill',type:'fill',source:'measure',filter:['==','$type','Polygon'],paint:{'fill-color':['get','color'],'fill-opacity':0.18}});
+    angleMap.addLayer({id:'measure-line',type:'line',source:'measure',filter:['==','$type','LineString'],paint:{'line-color':['get','color'],'line-width':3}});
+  }
+}
+var baseUi=ui;ui=function(){baseUi();drawAngles()};
+var baseZoomIn=zi,baseZoomOut=zo,baseMapType=tmt,baseLoad=doLoad;
+zi=function(){if(angleActive)angleMap.zoomIn();else baseZoomIn()};
+zo=function(){if(angleActive)angleMap.zoomOut();else baseZoomOut()};
+tmt=function(){if(angleActive){ts('위성·하이브리드는 카카오 보기에서 선택하세요');return}baseMapType()};
+doLoad=function(rec){baseLoad(rec);if(angleActive&&rec.points.length){var bounds=new maplibregl.LngLatBounds();rec.points.forEach(function(p){bounds.extend([p.lng,p.lat])});angleMap.fitBounds(bounds,{padding:60,maxZoom:18,duration:0})}};
+new ResizeObserver(function(){if(angleMap)angleMap.resize();if(M)M.relayout()}).observe(document.querySelector('.mw'));
+
 ui();loadSDK();
 </script>
 </body>
